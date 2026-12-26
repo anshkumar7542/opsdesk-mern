@@ -181,8 +181,8 @@ Uniform JSON response { success, data, pagination? } or { success: false, messag
 ### 1. Clone the repository
 
 ```bash
-git clone <YOUR_PUBLIC_GITHUB_REPO_URL>
-cd frigga
+git clone https://github.com/anshkumar7542/opsdesk-mern.git
+cd opsdesk-mern
 ```
 
 ### 2. Install dependencies
