@@ -273,37 +273,37 @@ npm run test:server
 
 > **Important Note for Submission:** Before submitting your repository, open this project in VS Code with the [**Code0 VS Code Extension** (`frigga.code0`)](https://marketplace.visualstudio.com/items?itemName=frigga.code0), execute the review/development tasks below yourself, verify the results independently, and update each **Outcome / Verification** note with your real experience. Do not submit placeholder text as completed usage.
 
-### Planned / Recommended Code0 Activities (Complete & Verify in VS Code)
+### Planned / Recommended CodeZero (`frigga.code0`) Activities (Complete & Verify in VS Code)
 
-1. **Architecture & Request Flow Explanation**
+1. **Architecture & Request Flow (`Functions` Trace / `Chat`)**
    - **File(s):** `server/src/app.js`, `server/src/routes/incidentRoutes.js`, `server/src/controllers/incidentController.js`
-   - **Prompt to run in Code0:** *"Explain the Express middleware ordering, route registration order (why `/stats` precedes `/:id`), and error flow for OpsDesk."*
+   - **Prompt to run in CodeZero:** *"Trace `listIncidents` and `getIncidentStats` end to end. Explain the Express middleware ordering, why `/stats` precedes `/:id`, and how error handling maps Mongoose errors to HTTP status codes."*
    - **What to independently verify:** Confirm `/api/incidents/stats` is matched before `validateObjectId` and verify invalid JSON triggers `entity.parse.failed` → HTTP `400`.
-   - **Outcome:** *[Record your actual Code0 findings and any changes made]*
+   - **Outcome:** *[Record your actual CodeZero findings and any changes made]*
 
-2. **MongoDB Schema & Aggregation Review**
+2. **MongoDB Schema & Aggregation Review (`Code Graph` / `Bug Hunter`)**
    - **File(s):** `server/src/models/Incident.js`, `server/src/controllers/incidentController.js`
-   - **Prompt to run in Code0:** *"Review the Incident Mongoose schema indexes and the `$facet` aggregation in `getIncidentStats` for edge cases when the collection is empty or large."*
+   - **Prompt to run in CodeZero:** *"Review the Incident Mongoose schema indexes and the `$facet` aggregation in `getIncidentStats` for edge cases when the collection is empty or large."*
    - **What to independently verify:** Confirm `resolutionRate` handles `total === 0` without `NaN`, and verify `$switch` severity sorting matches `critical > high > medium > low`.
-   - **Outcome:** *[Record your actual Code0 findings and any changes made]*
+   - **Outcome:** *[Record your actual CodeZero findings and any changes made]*
 
-3. **Frontend Component & State Review**
+3. **Frontend Component & State Review (`PR Reviewer` specialist)**
    - **File(s):** `client/src/App.jsx`, `client/src/components/IncidentDrawer.jsx`, `client/src/components/IncidentModal.jsx`
-   - **Prompt to run in Code0:** *"Check `IncidentModal` and `IncidentDrawer` for form validation edge cases, stale state bugs when switching between edit and create modes, and keyboard accessibility."*
+   - **Prompt to run in CodeZero:** *"Review `IncidentModal` and `IncidentDrawer` for form validation edge cases, stale state bugs when switching between edit and create modes, and keyboard accessibility."*
    - **What to independently verify:** Create an incident with invalid fields, switch to editing an existing incident, press `Escape`, and verify form errors reset properly.
-   - **Outcome:** *[Record your actual Code0 findings and any changes made]*
+   - **Outcome:** *[Record your actual CodeZero findings and any changes made]*
 
-4. **API Error Handling & Edge-Case Debugging**
-   - **File(s):** `server/src/middleware/validate.js`, `server/src/middleware/errorHandler.js`
-   - **Prompt to run in Code0:** *"Identify any unhandled edge cases in `validateUpdateIncident` and `escapeRegex` when callers send unexpected types (e.g., arrays, nulls, regex characters)."*
+4. **Security & Input Validation Audit (`Security Reviewer` specialist)**
+   - **File(s):** `server/src/middleware/validate.js`, `server/src/middleware/errorHandler.js`, `server/src/controllers/incidentController.js`
+   - **Prompt to run in CodeZero:** *"Audit `validateUpdateIncident`, `escapeRegex`, and CORS configuration for input validation gaps, injection risks, or unhandled types (arrays, nulls, regex characters)."*
    - **What to independently verify:** Test special characters like `(`, `[`, `.*` in the search box and confirm HTTP `200` with no regex error.
-   - **Outcome:** *[Record your actual Code0 findings and any changes made]*
+   - **Outcome:** *[Record your actual CodeZero findings and any changes made]*
 
-5. **Test Coverage Expansion**
+5. **Test Coverage Expansion (`Test Writer` specialist)**
    - **File(s):** `server/tests/api.test.js`
-   - **Prompt to run in Code0:** *"Suggest and generate 2–3 additional integration tests covering severity sorting order, empty PATCH payload rejection, and clearing `resolvedAt` when reopening a resolved incident."*
+   - **Prompt to run in CodeZero:** *"Suggest and write 2–3 additional integration tests covering severity sorting order, empty PATCH payload rejection, and clearing `resolvedAt` when reopening a resolved incident."*
    - **What to independently verify:** Run `npm run test:server` after adding tests and confirm all assertions pass against MongoDB.
-   - **Outcome:** *[Record your actual Code0 findings and any changes made]*
+   - **Outcome:** *[Record your actual CodeZero findings and any changes made]*
 
 ---
 
