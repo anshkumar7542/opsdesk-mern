@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import mongoose from 'mongoose';
+import { createApp } from '../src/app.js';
+import { connectDatabase, disconnectDatabase } from '../src/config/db.js';
+import Incident from '../src/models/Incident.js';
+
+const TEST_DB_URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/opsdesk_test';
+
+let server;
+let baseUrl;
+let createdIncidentId;
+
+describe('OpsDesk REST API integration tests', () => {
+  before(async () => {
+    process.env.NODE_ENV = 'test';
+    await connectDatabase(TEST_DB_URI);
+    await Incident.deleteMany({});
+
+    const app = createApp();
+    await new Promise((resolve) => {
+      server = app.listen(0, () => {
+        const { port } = server.address();
+        baseUrl = `http://127.0.0.1:${port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    await mongoose.connection.dropDatabase();
+    if (server) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+    await disconnectDatabase();
+  });
+
+  it('GET /api/health returns service health and connected DB status', async () => {
+    const res = await fetch(`${baseUrl}/api/health`);
+    const body = await res.json();
+
+    assert.equal(res.status, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.status, 'ok');
+    assert.equal(body.database, 'connected');
+  });
+
+  it('POST /api/incidents rejects invalid payloads with field errors', async () => {
+    const res = await fetch(`${baseUrl}/api/incidents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Hi',
+        description: 'Too short',
+        service: 'A',
+        severity: 'extreme',
+      }),
+    });
+    const body = await res.json();
+
+    assert.equal(res.status, 400);
+    assert.equal(body.success, false);
+    assert.ok(body.details.title);
+    assert.ok(body.details.description);
+    assert.ok(body.details.service);
+    assert.ok(body.details.severity);
+  });
+
+  it('POST /api/incidents creates an incident and initializes timeline note', async () => {
+    const res = await fetch(`${baseUrl}/api/incidents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'API gateway 502 spike in eu-west',
+        description: 'Upstream pods returning 502 errors after autoscaling event during peak load.',
+        service: 'API Gateway',
+        severity: 'critical',
+        status: 'open',
+        assignee: 'Dev Ops',
+        environment: 'production',
+        tags: ['gateway', '502', 'GATEWAY'],
+      }),
+    });
+    const body = await res.json();
+
+    assert.equal(res.status, 201);
+    assert.equal(body.success, true);
+    assert.match(body.data.key, /^OPS-/);
+    assert.deepEqual(body.data.tags, ['gateway', '502']);
+    assert.equal(body.data.notes.length, 1);
+    createdIncidentId = body.data._id;
+  });
+
+  it('GET /api/incidents filters, searches, and returns pagination metadata', async () => {
+    const res = await fetch(`${baseUrl}/api/incidents?severity=critical&search=gateway&page=1&limit=10`);
+    const body = await res.json();
+
+    assert.equal(res.status, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.data.length, 1);
+    assert.equal(body.pagination.total, 1);
+    assert.equal(body.pagination.page, 1);
+  });
+
+  it('GET /api/incidents/:id returns 400 for malformed ObjectId', async () => {
+    const res = await fetch(`${baseUrl}/api/incidents/not-a-valid-id`);
+    const body = await res.json();
+
+    assert.equal(res.status, 400);
+    assert.equal(body.success, false);
+    assert.match(body.message, /invalid/i);
+  });
+
+  it('PATCH /api/incidents/:id updates status, sets resolvedAt, and logs transition', async () => {
+    const res = await fetch(`${baseUrl}/api/incidents/${createdIncidentId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'resolved' }),
+    });
+    const body = await res.json();
+
+    assert.equal(res.status, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.data.status, 'resolved');
+    assert.ok(body.data.resolvedAt);
+    assert.equal(body.data.notes.length, 2);
+  });
+
+  it('POST /api/incidents/:id/notes appends a comment note', async () => {
+    const res = await fetch(`${baseUrl}/api/incidents/${createdIncidentId}/notes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        author: 'Priya',
+        message: 'Rolled back autoscaler target threshold and monitored for 15 minutes.',
+      }),
+    });
+    const body = await res.json();
+
+    assert.equal(res.status, 201);
+    assert.equal(body.success, true);
+    assert.equal(body.data.notes.length, 3);
+    assert.equal(body.data.notes[2].type, 'comment');
+  });
+
+  it('GET /api/incidents/stats aggregates counts accurately', async () => {
+    const res = await fetch(`${baseUrl}/api/incidents/stats`);
+    const body = await res.json();
+
+    assert.equal(res.status, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.data.total, 1);
+    assert.equal(body.data.resolved, 1);
+    assert.equal(body.data.criticalActive, 0);
+    assert.equal(body.data.resolutionRate, 100);
+    assert.equal(body.data.bySeverity.critical, 1);
+  });
+
+  it('DELETE /api/incidents/:id removes incident and returns 404 on refetch', async () => {
+    const delRes = await fetch(`${baseUrl}/api/incidents/${createdIncidentId}`, {
+      method: 'DELETE',
+    });
+    const delBody = await delRes.json();
+
+    assert.equal(delRes.status, 200);
+    assert.equal(delBody.success, true);
+
+    const getRes = await fetch(`${baseUrl}/api/incidents/${createdIncidentId}`);
+    assert.equal(getRes.status, 404);
+  });
+
+  it('returns 404 JSON for unknown routes', async () => {
+    const res = await fetch(`${baseUrl}/api/nonexistent`);
+    const body = await res.json();
+
+    assert.equal(res.status, 404);
+    assert.equal(body.success, false);
+  });
+});
+
