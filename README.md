@@ -126,7 +126,7 @@ frigga/
 │   │   ├── app.js                 # Express app factory (testable)
 │   │   └── server.js              # Entry point & graceful shutdown
 │   └── tests/
-│       └── api.test.js            # 10 REST API + MongoDB integration tests
+│       └── api.test.js            # 14 REST API + MongoDB integration tests
 │
 ├── docs/
 │   └── screenshots/               # Application UI screenshots
@@ -254,18 +254,22 @@ Run the automated backend integration test suite (uses an isolated `opsdesk_test
 npm run test:server
 ```
 
-### Verified Test Coverage (10/10 Passing)
+### Verified Test Coverage (14/14 Passing)
 
 1. `GET /api/health` returns service status and `database: "connected"`.
 2. `POST /api/incidents` rejects invalid payloads with structured HTTP `400` field errors.
-3. `POST /api/incidents` creates an incident, normalizes/deduplicates tags, generates `OPS-*` key, and initializes the system timeline note.
-4. `GET /api/incidents` filters by severity/search and returns accurate pagination metadata.
-5. `GET /api/incidents/:id` returns HTTP `400` for malformed MongoDB ObjectIds.
-6. `PATCH /api/incidents/:id` updates status, sets `resolvedAt`, and logs a `status_change` note.
-7. `POST /api/incidents/:id/notes` appends a comment note to the timeline subdocument array.
-8. `GET /api/incidents/stats` verifies `$facet` aggregation totals, active critical count, and resolution rate.
-9. `DELETE /api/incidents/:id` deletes the document and returns `404` on subsequent fetch.
-10. Unknown routes return structured HTTP `404` JSON instead of HTML.
+3. `GET /api/incidents/stats` returns zeroed counts cleanly on an empty collection (`resolutionRate: 0`, no `NaN`).
+4. `POST /api/incidents` creates an incident, normalizes/deduplicates tags, generates `OPS-*` key, and initializes the system timeline note.
+5. `GET /api/incidents` filters by severity/search and returns accurate pagination metadata.
+6. `GET /api/incidents/:id` returns HTTP `400` for malformed MongoDB ObjectIds.
+7. `PATCH /api/incidents/:id` updates status, sets `resolvedAt`, and logs a `status_change` note.
+8. `PATCH /api/incidents/:id` rejects empty update payloads with HTTP `400`.
+9. `PATCH /api/incidents/:id` clears `resolvedAt` back to `null` when reopening a resolved incident.
+10. `GET /api/incidents` sorts accurately by severity rank (`critical > high > medium > low`) and escapes special regex search characters safely.
+11. `POST /api/incidents/:id/notes` appends a comment note to the timeline subdocument array.
+12. `GET /api/incidents/stats` verifies `$facet` aggregation totals, active critical count, and resolution rate.
+13. `DELETE /api/incidents/:id` deletes the document and returns `404` on subsequent fetch.
+14. Unknown routes return structured HTTP `404` JSON instead of HTML.
 
 ---
 

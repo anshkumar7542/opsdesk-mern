@@ -66,6 +66,19 @@ describe('OpsDesk REST API integration tests', () => {
     assert.ok(body.details.severity);
   });
 
+  it('GET /api/incidents/stats returns zeroed counts cleanly on empty collection', async () => {
+    await Incident.deleteMany({});
+    const res = await fetch(`${baseUrl}/api/incidents/stats`);
+    const body = await res.json();
+
+    assert.equal(res.status, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.data.total, 0);
+    assert.equal(body.data.resolutionRate, 0);
+    assert.equal(Number.isNaN(body.data.resolutionRate), false);
+    assert.equal(body.data.criticalActive, 0);
+  });
+
   it('POST /api/incidents creates an incident and initializes timeline note', async () => {
     const res = await fetch(`${baseUrl}/api/incidents`, {
       method: 'POST',
@@ -126,6 +139,70 @@ describe('OpsDesk REST API integration tests', () => {
     assert.equal(body.data.notes.length, 2);
   });
 
+  it('PATCH /api/incidents/:id rejects empty update payloads with HTTP 400', async () => {
+    const res = await fetch(`${baseUrl}/api/incidents/${createdIncidentId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const body = await res.json();
+
+    assert.equal(res.status, 400);
+    assert.equal(body.success, false);
+  });
+
+  it('PATCH /api/incidents/:id clears resolvedAt when reopening a resolved incident', async () => {
+    const reopenRes = await fetch(`${baseUrl}/api/incidents/${createdIncidentId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'open' }),
+    });
+    const reopenBody = await reopenRes.json();
+
+    assert.equal(reopenRes.status, 200);
+    assert.equal(reopenBody.data.status, 'open');
+    assert.equal(reopenBody.data.resolvedAt, null);
+
+    // Restore resolved state for subsequent stats assertion
+    const resolveRes = await fetch(`${baseUrl}/api/incidents/${createdIncidentId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'resolved' }),
+    });
+    assert.equal(resolveRes.status, 200);
+  });
+
+  it('GET /api/incidents sorts by severity rank and escapes regex search safely', async () => {
+    const lowRes = await fetch(`${baseUrl}/api/incidents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Minor log formatting cleanup',
+        description: 'Standardize timestamp format on development worker logs.',
+        service: 'Log Worker',
+        severity: 'low',
+        status: 'open',
+      }),
+    });
+    const lowBody = await lowRes.json();
+    assert.equal(lowRes.status, 201);
+
+    const sortRes = await fetch(`${baseUrl}/api/incidents?sort=severity&limit=10`);
+    const sortBody = await sortRes.json();
+    assert.equal(sortRes.status, 200);
+    assert.equal(sortBody.data[0].severity, 'critical');
+    assert.equal(sortBody.data[sortBody.data.length - 1].severity, 'low');
+
+    const regexRes = await fetch(
+      `${baseUrl}/api/incidents?search=${encodeURIComponent('(gateway.*[502')}`
+    );
+    const regexBody = await regexRes.json();
+    assert.equal(regexRes.status, 200);
+    assert.equal(regexBody.data.length, 0);
+
+    await fetch(`${baseUrl}/api/incidents/${lowBody.data._id}`, { method: 'DELETE' });
+  });
+
   it('POST /api/incidents/:id/notes appends a comment note', async () => {
     const res = await fetch(`${baseUrl}/api/incidents/${createdIncidentId}/notes`, {
       method: 'POST',
@@ -139,8 +216,8 @@ describe('OpsDesk REST API integration tests', () => {
 
     assert.equal(res.status, 201);
     assert.equal(body.success, true);
-    assert.equal(body.data.notes.length, 3);
-    assert.equal(body.data.notes[2].type, 'comment');
+    assert.equal(body.data.notes.length, 5);
+    assert.equal(body.data.notes.at(-1).type, 'comment');
   });
 
   it('GET /api/incidents/stats aggregates counts accurately', async () => {
