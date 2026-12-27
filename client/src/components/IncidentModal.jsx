@@ -105,9 +105,7 @@ export function IncidentModal({ open, incident, submitting, onClose, onSubmit })
     try {
       await onSubmit(payload);
     } catch (err) {
-      if (err?.details) {
-        setErrors(err.details);
-      }
+      setErrors(err?.details || {});
       setApiError(err?.message || 'Failed to save incident.');
     }
   };
@@ -118,6 +116,7 @@ export function IncidentModal({ open, incident, submitting, onClose, onSubmit })
       role="dialog"
       aria-modal="true"
       aria-labelledby="incident-modal-title"
+      aria-describedby="incident-modal-desc"
       onClick={onClose}
     >
       <div
@@ -149,6 +148,11 @@ export function IncidentModal({ open, incident, submitting, onClose, onSubmit })
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
+          <p id="incident-modal-desc" className="sr-only">
+            {isEditing
+              ? 'Update the form fields to save changes to this incident.'
+              : 'Fill in the required fields to create a new incident.'}
+          </p>
           {apiError && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
               {apiError}
@@ -165,6 +169,8 @@ export function IncidentModal({ open, incident, submitting, onClose, onSubmit })
             <input
               id="inc-title"
               type="text"
+              autoFocus
+              aria-invalid={Boolean(errors.title)}
               value={form.title}
               onChange={(e) => updateField('title', e.target.value)}
               placeholder="e.g., API Gateway elevated 502 error rate"
@@ -334,6 +340,7 @@ export function IncidentModal({ open, incident, submitting, onClose, onSubmit })
             <button
               type="submit"
               disabled={submitting}
+              aria-disabled={submitting}
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-indigo-700 disabled:opacity-60"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}

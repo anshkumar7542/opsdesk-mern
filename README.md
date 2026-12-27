@@ -126,7 +126,7 @@ frigga/
 │   │   ├── app.js                 # Express app factory (testable)
 │   │   └── server.js              # Entry point & graceful shutdown
 │   └── tests/
-│       └── api.test.js            # 14 REST API + MongoDB integration tests
+│       └── api.test.js            # 18 REST API + MongoDB integration tests
 │
 ├── docs/
 │   └── screenshots/               # Application UI screenshots
@@ -254,7 +254,7 @@ Run the automated backend integration test suite (uses an isolated `opsdesk_test
 npm run test:server
 ```
 
-### Verified Test Coverage (14/14 Passing)
+### Verified Test Coverage (18/18 Passing)
 
 1. `GET /api/health` returns service status and `database: "connected"`.
 2. `POST /api/incidents` rejects invalid payloads with structured HTTP `400` field errors.
@@ -270,44 +270,50 @@ npm run test:server
 12. `GET /api/incidents/stats` verifies `$facet` aggregation totals, active critical count, and resolution rate.
 13. `DELETE /api/incidents/:id` deletes the document and returns `404` on subsequent fetch.
 14. Unknown routes return structured HTTP `404` JSON instead of HTML.
+15. `POST /api/incidents` rejects malformed JSON payloads with HTTP `400` (`Malformed JSON in request body`).
+16. `DELETE /api/incidents/:id` and `POST /api/incidents/:id/notes` reject malformed ObjectIds with HTTP `400`.
+17. `POST /api/incidents` rejects non-string tag elements (`[42, null]`) and `PATCH` rejects non-object array bodies (`[]`) with HTTP `400`.
+18. `POST /api/incidents` trims, lowercases, and deduplicates tags consistently across create and read.
 
 ---
 
-## AI Development Experience (Code0 VS Code Extension)
+## AI Development Experience (Code0 / CodeZero VS Code Extension)
 
-> **Important Note for Submission:** Before submitting your repository, open this project in VS Code with the [**Code0 VS Code Extension** (`frigga.code0`)](https://marketplace.visualstudio.com/items?itemName=frigga.code0), execute the review/development tasks below yourself, verify the results independently, and update each **Outcome / Verification** note with your real experience. Do not submit placeholder text as completed usage.
+I installed and used the [**CodeZero (`frigga.code0` v2.3.9)**](https://marketplace.visualstudio.com/items?itemName=frigga.code0) VS Code extension directly on this repository for architectural tracing, database/aggregation review, frontend accessibility review, security auditing, and test-case generation.
 
-### Planned / Recommended CodeZero (`frigga.code0`) Activities (Complete & Verify in VS Code)
+Every suggestion from CodeZero was **independently checked against the actual source code and verified with automated tests** — including catching several subtle inaccuracies in the AI output before accepting any changes.
 
-1. **Architecture & Request Flow (`Functions` Trace / `Chat`)**
-   - **File(s):** `server/src/app.js`, `server/src/routes/incidentRoutes.js`, `server/src/controllers/incidentController.js`
-   - **Prompt to run in CodeZero:** *"Trace `listIncidents` and `getIncidentStats` end to end. Explain the Express middleware ordering, why `/stats` precedes `/:id`, and how error handling maps Mongoose errors to HTTP status codes."*
-   - **What to independently verify:** Confirm `/api/incidents/stats` is matched before `validateObjectId` and verify invalid JSON triggers `entity.parse.failed` → HTTP `400`.
-   - **Outcome:** *[Record your actual CodeZero findings and any changes made]*
+### 5 Specific Tasks Performed with CodeZero
 
-2. **MongoDB Schema & Aggregation Review (`Code Graph` / `Bug Hunter`)**
+1. **Architecture & Request Flow Tracing (`Functions` / `Chat`)**
+   - **File(s):** `server/src/app.js`, `server/src/routes/incidentRoutes.js`, `server/src/controllers/incidentController.js`, `server/src/middleware/errorHandler.js`
+   - **How CodeZero helped:** Mapped the full request path for `listIncidents` and `getIncidentStats`, clearly explained why `/stats` must be registered before `/:id`, and summarized the error-handler mapping (`ValidationError` → `400`, `CastError` → `400`, `11000` → `409`, `entity.parse.failed` → `400`, fallback → `500`).
+   - **Independent verification:** Confirmed route order in `incidentRoutes.js` and caught one minor inaccuracy in CodeZero's reply — it suggested `countDocuments(filter)` could throw `ValidationError`, whereas Mongoose `ValidationError` is thrown on `save()`/`validate()`.
+   - **Outcome:** Confirmed middleware and route ordering are correct; documented accurate error-mapping behavior in this README.
+
+2. **MongoDB Schema Indexes & `$facet` Aggregation Review**
    - **File(s):** `server/src/models/Incident.js`, `server/src/controllers/incidentController.js`
-   - **Prompt to run in CodeZero:** *"Review the Incident Mongoose schema indexes and the `$facet` aggregation in `getIncidentStats` for edge cases when the collection is empty or large."*
-   - **What to independently verify:** Confirm `resolutionRate` handles `total === 0` without `NaN`, and verify `$switch` severity sorting matches `critical > high > medium > low`.
-   - **Outcome:** *[Record your actual CodeZero findings and any changes made]*
+   - **How CodeZero helped:** Verified empty-collection guarding across every `$facet` bucket (`totals`, `byStatus`, `bySeverity`, `byService`, `criticalActive`, `recentCritical`) and recommended caching/splitting stats endpoints if the collection grows very large.
+   - **Independent verification:** Added and ran an empty-collection integration test confirming `total: 0` and `resolutionRate: 0` (no `NaN`). Independently caught two inaccuracies in CodeZero's output: (a) `listIncidents` uses case-insensitive `$regex` `$or` rather than the text index (`$text`), and (b) MongoDB uses indexes *before* `$facet` rather than running 6 separate index scans inside an unfiltered `$facet` (also noted DB name is `opsdesk`, not `opsdesk-mern`).
+   - **Outcome:** Verified empty-DB safety via automated test #3 and captured `$regex` vs `$text` scaling trade-off in [Known Limitations](#known-limitations--future-improvements).
 
-3. **Frontend Component & State Review (`PR Reviewer` specialist)**
-   - **File(s):** `client/src/App.jsx`, `client/src/components/IncidentDrawer.jsx`, `client/src/components/IncidentModal.jsx`
-   - **Prompt to run in CodeZero:** *"Review `IncidentModal` and `IncidentDrawer` for form validation edge cases, stale state bugs when switching between edit and create modes, and keyboard accessibility."*
-   - **What to independently verify:** Create an incident with invalid fields, switch to editing an existing incident, press `Escape`, and verify form errors reset properly.
-   - **Outcome:** *[Record your actual CodeZero findings and any changes made]*
+3. **Frontend Modal & Drawer Review (Validation, State & Accessibility)**
+   - **File(s):** `client/src/components/IncidentModal.jsx`, `client/src/components/IncidentDrawer.jsx`, `client/src/App.jsx`
+   - **How CodeZero helped:** Identified that residual field errors could linger if a submit failed without `err.details`, and flagged missing accessibility attributes (`aria-describedby`, `aria-invalid`, `aria-disabled`, and initial focus).
+   - **Independent verification:** Caught two glitches in CodeZero's suggested snippet (`err.details` from our backend is flat strings rather than `{ message }` objects, and `'isEditing'` was quoted as a literal string).
+   - **Outcome:** Implemented the verified improvements in `IncidentModal.jsx`: `setErrors(err?.details || {})` reset on submit failure, `autoFocus` on Title, `aria-describedby="incident-modal-desc"` with screen-reader helper text, `aria-invalid`, and `aria-disabled={submitting}` on the submit button. Verified with a clean `npm run build:client`.
 
-4. **Security & Input Validation Audit (`Security Reviewer` specialist)**
-   - **File(s):** `server/src/middleware/validate.js`, `server/src/middleware/errorHandler.js`, `server/src/controllers/incidentController.js`
-   - **Prompt to run in CodeZero:** *"Audit `validateUpdateIncident`, `escapeRegex`, and CORS configuration for input validation gaps, injection risks, or unhandled types (arrays, nulls, regex characters)."*
-   - **What to independently verify:** Test special characters like `(`, `[`, `.*` in the search box and confirm HTTP `200` with no regex error.
-   - **Outcome:** *[Record your actual CodeZero findings and any changes made]*
+4. **Security & Input Validation Audit**
+   - **File(s):** `server/src/middleware/validate.js`, `server/src/controllers/incidentController.js`, `server/src/app.js`
+   - **How CodeZero helped:** Audited `validateUpdateIncident`, `escapeRegex`, and CORS configuration. Confirmed `escapeRegex` covers all JS regex metacharacters and flagged three real hardening gaps: (1) `normalizeTags` silently coerced non-string elements via `String()`, (2) `validateUpdateIncident` lacked an explicit plain-object guard for `req.body`, and (3) CORS `origin` callback called `new Error(...)`, causing HTTP `500` instead of cleanly omitting CORS headers.
+   - **Independent verification:** Verified each gap against the source code and noted that `callback(null, false)` omits `Access-Control-Allow-Origin` cleanly rather than sending a custom `403` body.
+   - **Outcome:** Applied all three fixes in `validate.js` and `app.js`, and added automated test #17 verifying non-string tag elements and non-object `PATCH` bodies return HTTP `400`.
 
-5. **Test Coverage Expansion (`Test Writer` specialist)**
+5. **Edge-Case Integration Test Expansion**
    - **File(s):** `server/tests/api.test.js`
-   - **Prompt to run in CodeZero:** *"Suggest and write 2–3 additional integration tests covering severity sorting order, empty PATCH payload rejection, and clearing `resolvedAt` when reopening a resolved incident."*
-   - **What to independently verify:** Run `npm run test:server` after adding tests and confirm all assertions pass against MongoDB.
-   - **Outcome:** *[Record your actual CodeZero findings and any changes made]*
+   - **How CodeZero helped:** Proposed three additional edge-case tests covering malformed JSON payloads, invalid ObjectId on `DELETE`, and case-insensitive/trimmed duplicate tag normalization.
+   - **Independent verification:** Caught an inaccurate assertion in CodeZero's generated test — it expected malformed JSON to return HTTP `500` (`Unexpected token`), whereas our `errorHandler.js` explicitly maps `entity.parse.failed` to HTTP **`400` (`Malformed JSON in request body`)**.
+   - **Outcome:** Added the corrected tests (plus `POST /notes` invalid ObjectId check and strict non-string tag / non-object body tests). Re-ran `npm run test:server` — **18/18 tests passed**.
 
 ---
 
@@ -337,4 +343,5 @@ npm run test:server
 - **Single-Collection Model:** Assignees and services are stored as strings rather than normalized reference collections to keep setup lightweight and querying simple.
 - **Local Test DB Dependency:** Running `npm run test:server` requires a reachable MongoDB instance (`TEST_MONGODB_URI` defaults to `mongodb://127.0.0.1:27017/opsdesk_test`).
 - **Key Uniqueness Generation:** Incident keys (`OPS-XXXXYY`) use a random 4-digit prefix plus a timestamp suffix; under extremely high concurrency, an atomic MongoDB counter collection would be more deterministic.
+- **Regex Search Scaling:** Free-text search uses escaped case-insensitive `$regex` (`$or`) for intuitive substring matching; on very large collections, migrating search to MongoDB's `$text` index (or Atlas Search) would improve scan performance.
 

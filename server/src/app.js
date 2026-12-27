@@ -27,7 +27,8 @@ export function createApp() {
           callback(null, true);
           return;
         }
-        callback(new Error(`Origin ${origin} not allowed by CORS`));
+        // Omit CORS headers without throwing a 500 Internal Server Error
+        callback(null, false);
       },
       methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     })

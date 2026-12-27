@@ -28,15 +28,17 @@ export function validateObjectId(req, res, next) {
 
 /**
  * Sanitizes and validates tags array from incoming request payload.
+ * Returns null if tags is not an array or contains non-string elements.
  */
 function normalizeTags(rawTags) {
   if (rawTags === undefined) return undefined;
   if (!Array.isArray(rawTags)) return null;
+  if (rawTags.some((t) => typeof t !== 'string')) return null;
 
   const cleaned = [
     ...new Set(
       rawTags
-        .map((t) => String(t).trim().toLowerCase())
+        .map((t) => t.trim().toLowerCase())
         .filter(Boolean)
     ),
   ];
@@ -117,7 +119,11 @@ export function validateCreateIncident(req, res, next) {
  * Validates partial or full update payload for an existing incident.
  */
 export function validateUpdateIncident(req, res, next) {
-  const body = req.body ?? {};
+  const body = req.body;
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return next(createHttpError(400, 'Request body must be a JSON object.'));
+  }
+
   const allowedFields = [
     'title',
     'description',

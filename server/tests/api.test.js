@@ -253,5 +253,87 @@ describe('OpsDesk REST API integration tests', () => {
     assert.equal(res.status, 404);
     assert.equal(body.success, false);
   });
+
+  it('POST /api/incidents rejects malformed JSON payload with HTTP 400', async () => {
+    const res = await fetch(`${baseUrl}/api/incidents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{ "title": "Short"',
+    });
+    const body = await res.json();
+
+    assert.equal(res.status, 400);
+    assert.equal(body.success, false);
+    assert.match(body.message, /malformed json/i);
+  });
+
+  it('DELETE and POST /notes reject invalid ObjectId with HTTP 400', async () => {
+    const delRes = await fetch(`${baseUrl}/api/incidents/not-a-valid-id`, {
+      method: 'DELETE',
+    });
+    const delBody = await delRes.json();
+    assert.equal(delRes.status, 400);
+    assert.equal(delBody.success, false);
+    assert.match(delBody.message, /invalid/i);
+
+    const noteRes = await fetch(`${baseUrl}/api/incidents/not-a-valid-id/notes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ author: 'QA', message: 'Should fail validation' }),
+    });
+    const noteBody = await noteRes.json();
+    assert.equal(noteRes.status, 400);
+    assert.equal(noteBody.success, false);
+  });
+
+  it('POST /api/incidents rejects non-string tags and PATCH rejects non-object body', async () => {
+    const tagRes = await fetch(`${baseUrl}/api/incidents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Invalid tag type test',
+        description: 'Testing strict string check on tags array.',
+        service: 'Tag Service',
+        tags: ['valid', 42, null],
+      }),
+    });
+    const tagBody = await tagRes.json();
+    assert.equal(tagRes.status, 400);
+    assert.equal(tagBody.success, false);
+    assert.ok(tagBody.details.tags);
+
+    const patchRes = await fetch(`${baseUrl}/api/incidents/507f1f77bcf86cd799439011`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(['not', 'an', 'object']),
+    });
+    const patchBody = await patchRes.json();
+    assert.equal(patchRes.status, 400);
+    assert.equal(patchBody.success, false);
+    assert.match(patchBody.message, /json object/i);
+  });
+
+  it('POST /api/incidents normalizes duplicate tags across create and read', async () => {
+    const res = await fetch(`${baseUrl}/api/incidents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Duplicate tag normalization test',
+        description: 'Testing trimmed lowercase deduplication for incident tags.',
+        service: 'Tag Service',
+        tags: ['GATEWAY', 'gateway', '  gateway  ', '  '],
+      }),
+    });
+    const body = await res.json();
+    assert.equal(res.status, 201);
+    assert.deepEqual(body.data.tags, ['gateway']);
+
+    const getRes = await fetch(`${baseUrl}/api/incidents/${body.data._id}`);
+    const getBody = await getRes.json();
+    assert.equal(getRes.status, 200);
+    assert.deepEqual(getBody.data.tags, ['gateway']);
+
+    await fetch(`${baseUrl}/api/incidents/${body.data._id}`, { method: 'DELETE' });
+  });
 });
 
